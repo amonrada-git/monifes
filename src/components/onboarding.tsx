@@ -623,7 +623,7 @@ function Compare({
       )}
       {gap > 0 && (
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          About {formatMoney(gap, currency)} a month isn’t accounted for yet (the bare part of the ring).
+          About {formatMoney(gap, currency)} a month isn’t accounted for yet (the empty part of the ring).
           Logging what you spend will show where it goes.
         </p>
       )}

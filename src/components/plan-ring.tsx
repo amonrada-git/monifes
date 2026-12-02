@@ -1,55 +1,43 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { BUCKETS, type Budget } from "@/lib/types";
 import { totalOf, wealthOf, type PlanPart, type PlanKind } from "@/lib/plan";
 
 /**
- * Income as one ring — the same hollow band as the Home Need:Want ring, cut
- * into the four buckets clockwise from 12 o'clock:
- *   ○ ink outline — Necessities (need stays open, as on the Home ring)
- *   ● ink         — Guilt-free (want is filled)
- *   ● gray        — Investments
- *   ○ gray outline — Savings goals
- * Whatever no bucket covers is left as the bare gray track. The ring sweeps
- * open on first show and glides when the plan changes.
+ * Income as one ring — a tactile dial. The track is a groove pressed into the
+ * surface; each bucket is a rounded, raised piece set into it, clockwise from
+ * 12 o'clock, shaded by what it does:
+ *   stone    — Necessities
+ *   graphite — Guilt-free
+ *   ink      — Investments  } wealth: the darkest, glossiest pieces, so what
+ *   soft ink — Savings goals}  you build is what the eye finds first
+ * Whatever no bucket covers stays as the empty groove. The centre is a raised
+ * disc for the number. The ring sweeps open on first show and glides when the
+ * plan changes.
  */
 
 const TAU = Math.PI * 2;
 
-const STYLE: Record<PlanKind, { fill: string; stroke: string }> = {
-  necessities: { fill: "none", stroke: "var(--foreground)" },
-  "guilt-free": { fill: "var(--foreground)", stroke: "var(--foreground)" },
-  investments: { fill: "var(--muted)", stroke: "var(--muted)" },
-  savings: { fill: "none", stroke: "var(--muted)" },
+/** Each piece's clay: top-lit gradient stops (light → shade). */
+const TONE: Record<PlanKind, [string, string]> = {
+  necessities: ["#c9c5bc", "#a9a59c"],
+  "guilt-free": ["#8f8c86", "#6b6964"],
+  investments: ["#3b3a37", "#0d0d0c"],
+  savings: ["#64625e", "#3f3e3b"],
 };
 
-function pt(cx: number, cy: number, r: number, a: number): string {
-  return `${(cx + r * Math.cos(a)).toFixed(2)} ${(cy + r * Math.sin(a)).toFixed(2)}`;
-}
-
-/** An annular (band) sector from angle a0 to a1, clockwise. */
-function slicePath(c: number, R: number, r: number, a0: number, a1: number): string {
+/** An arc along radius r from angle a0 to a1, clockwise (drawn as a stroke). */
+function arcPath(c: number, r: number, a0: number, a1: number): string {
   const large = a1 - a0 > Math.PI ? 1 : 0;
-  return [
-    `M ${pt(c, c, R, a0)}`,
-    `A ${R} ${R} 0 ${large} 1 ${pt(c, c, R, a1)}`,
-    `L ${pt(c, c, r, a1)}`,
-    `A ${r} ${r} 0 ${large} 0 ${pt(c, c, r, a0)}`,
-    "Z",
-  ].join(" ");
-}
-
-/** The whole band as one shape (a sector path degenerates at 360°). */
-function bandPath(c: number, R: number, r: number): string {
-  return `M ${c - R} ${c} a ${R} ${R} 0 1 0 ${R * 2} 0 a ${R} ${R} 0 1 0 ${-R * 2} 0 Z
-          M ${c - r} ${c} a ${r} ${r} 0 1 0 ${r * 2} 0 a ${r} ${r} 0 1 0 ${-r * 2} 0 Z`;
+  const p = (a: number) => `${(c + r * Math.cos(a)).toFixed(2)} ${(c + r * Math.sin(a)).toFixed(2)}`;
+  return `M ${p(a0)} A ${r} ${r} 0 ${large} 1 ${p(a1)}`;
 }
 
 const SIZES = {
-  lg: { size: 232, band: 30, gap: 4 },
-  sm: { size: 136, band: 18, gap: 3 },
+  lg: { size: 232, groove: 30, piece: 19, gap: 6 },
+  sm: { size: 136, groove: 18, piece: 11, gap: 4 },
 };
 
 export function PlanRing({
@@ -63,41 +51,40 @@ export function PlanRing({
   size?: "lg" | "sm";
   label: string;
   className?: string;
-  children?: React.ReactNode; // shown in the hole
+  children?: React.ReactNode; // shown on the centre disc
 }) {
-  const { size: px, band, gap } = SIZES[size];
-  const stroke = size === "lg" ? 1.5 : 1;
+  const { size: px, groove, piece, gap } = SIZES[size];
+  const id = useId().replace(/:/g, "");
   const c = px / 2;
-  const R = c - stroke;
-  const r = R - band;
+  const rm = c - 2 - groove / 2; // the groove's (and pieces') centre line
+  const hole = rm - groove / 2; // inner edge of the groove
   const tweened = useTweened(parts.map((p) => p.share));
   // Parts can change length (e.g. empty → a plan) a frame before the tween does.
   const shares = parts.map((_, i) => tweened[i] ?? 0);
 
-  // Angular gap so the space between slices reads the same across the band.
-  const gapA = gap / ((R + r) / 2);
+  // Round caps reach half a piece past each end; leave room for them and a gap.
+  const capA = piece / 2 / rm;
+  const gapA = gap / rm;
   const drawn = shares.filter((s) => s > 0.002).length;
 
-  // Each slice starts where the ones before it end, from 12 o'clock.
+  // Each piece starts where the ones before it end, from 12 o'clock.
   const starts = shares.map((_, i) => -Math.PI / 2 + shares.slice(0, i).reduce((t, s) => t + s, 0) * TAU);
-  const slices = parts.map((p, i) => {
-    const span = shares[i] * TAU;
-    const a0 = starts[i];
+  const pieces = parts.map((p, i) => {
     if (shares[i] <= 0.002) return null;
-    const { fill, stroke: line } = STYLE[p.kind];
-    const props = { fill, stroke: line, strokeWidth: stroke, strokeLinejoin: "round" as const };
+    const span = shares[i] * TAU;
+    const common = {
+      fill: "none",
+      stroke: `url(#${id}-${p.kind})`,
+      strokeWidth: piece,
+      strokeLinecap: "round" as const,
+    };
     if (drawn === 1 && shares[i] >= 0.999) {
-      return <path key={p.kind} d={bandPath(c, R - stroke / 2, r + stroke / 2)} fillRule="evenodd" {...props} />;
+      return <circle key={p.kind} cx={c} cy={c} r={rm} {...common} />;
     }
-    // Trim half a gap off each end; very thin slices keep a sliver.
-    const trim = Math.min(gapA / 2, span * 0.3);
-    return (
-      <path
-        key={p.kind}
-        d={slicePath(c, R - stroke / 2, r + stroke / 2, a0 + trim, a0 + span - trim)}
-        {...props}
-      />
-    );
+    const inset = drawn === 1 ? capA : capA + gapA / 2;
+    const a0 = starts[i] + inset;
+    const a1 = Math.max(a0 + 0.0001, starts[i] + span - inset); // a tiny share is a dot
+    return <path key={p.kind} d={arcPath(c, rm, a0, a1)} {...common} />;
   });
 
   return (
@@ -107,11 +94,63 @@ export function PlanRing({
       role="img"
       aria-label={label}
     >
-      <svg width={px} height={px} viewBox={`0 0 ${px} ${px}`} aria-hidden>
-        {/* the bare track — income nothing is assigned to */}
-        <circle cx={c} cy={c} r={R - stroke / 2} fill="none" stroke="var(--muted-2)" strokeWidth={1} opacity={0.6} />
-        <circle cx={c} cy={c} r={r + stroke / 2} fill="none" stroke="var(--muted-2)" strokeWidth={1} opacity={0.6} />
-        {slices}
+      <svg width={px} height={px} viewBox={`0 0 ${px} ${px}`} aria-hidden className="overflow-visible">
+        <defs>
+          {/* top-lit clay for each piece: light from above, across the ring */}
+          {(Object.keys(TONE) as PlanKind[]).map((k) => (
+            <linearGradient key={k} id={`${id}-${k}`} x1="0" y1="0" x2="0" y2={px} gradientUnits="userSpaceOnUse">
+              <stop offset="0" stopColor={TONE[k][0]} />
+              <stop offset="1" stopColor={TONE[k][1]} />
+            </linearGradient>
+          ))}
+          {/* a groove pressed in: shade under its top edge, light along its bottom */}
+          <filter id={`${id}-in`} x="-10%" y="-10%" width="120%" height="120%">
+            <feComponentTransfer in="SourceAlpha" result="hole">
+              <feFuncA type="table" tableValues="1 0" />
+            </feComponentTransfer>
+            <feGaussianBlur in="hole" stdDeviation={size === "lg" ? 2.2 : 1.4} />
+            <feOffset dy={size === "lg" ? 2 : 1.2} result="blur" />
+            <feFlood floodColor="rgb(60 52 40)" floodOpacity="0.3" />
+            <feComposite in2="blur" operator="in" />
+            <feComposite in2="SourceAlpha" operator="in" result="shade" />
+            <feMerge>
+              <feMergeNode in="SourceGraphic" />
+              <feMergeNode in="shade" />
+            </feMerge>
+          </filter>
+          {/* pieces and the centre disc stand slightly proud */}
+          <filter id={`${id}-up`} x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="0" dy={size === "lg" ? 1.5 : 1} stdDeviation={size === "lg" ? 1.6 : 1} floodColor="rgb(40 34 26)" floodOpacity="0.28" />
+          </filter>
+          <radialGradient id={`${id}-disc`} cx="50%" cy="35%" r="70%">
+            <stop offset="0" stopColor="#fdfcfa" />
+            <stop offset="1" stopColor="#f1efea" />
+          </radialGradient>
+        </defs>
+
+        {/* the groove — income nothing is assigned to shows as its empty channel */}
+        <circle
+          cx={c}
+          cy={c}
+          r={rm}
+          fill="none"
+          stroke="#e7e5df"
+          strokeWidth={groove}
+          filter={`url(#${id}-in)`}
+        />
+        {/* a hairline of light on the surface round the groove's lower rim */}
+        <circle cx={c} cy={c} r={rm + groove / 2 + 0.5} fill="none" stroke="#fff" strokeOpacity="0.7" strokeWidth={1} />
+
+        <g filter={`url(#${id}-up)`}>{pieces}</g>
+
+        {/* the centre disc */}
+        <circle
+          cx={c}
+          cy={c}
+          r={hole - (size === "lg" ? 9 : 6)}
+          fill={`url(#${id}-disc)`}
+          filter={`url(#${id}-up)`}
+        />
       </svg>
       {children && (
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -122,13 +161,15 @@ export function PlanRing({
   );
 }
 
-/** The key beside each bucket — a tiny piece of its slice. */
+/** The key beside each bucket — a tiny piece of its clay. */
 export function Swatch({ kind }: { kind: PlanKind }) {
-  const { fill, stroke } = STYLE[kind];
+  const [light, shade] = TONE[kind];
   return (
-    <svg width={12} height={12} viewBox="0 0 12 12" className="shrink-0" aria-hidden>
-      <rect x={0.75} y={0.75} width={10.5} height={10.5} rx={3} fill={fill} stroke={stroke} strokeWidth={1.5} />
-    </svg>
+    <span
+      aria-hidden
+      className="h-3 w-3 shrink-0 rounded-full shadow-[0_1px_1.5px_rgb(40_34_26/0.3),inset_0_1px_0_rgb(255_255_255/0.25)]"
+      style={{ background: `linear-gradient(180deg, ${light}, ${shade})` }}
+    />
   );
 }
 

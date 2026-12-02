@@ -206,8 +206,11 @@ quiet). Phone frame: iPhone 13 / 390px.
   instead (wording only, not saved). Plan amounts round to three significant figures of the pay,
   whatever the currency.
 - ✅ Onboarding "magic moment" (first run, or Becoming → Make my plan): take-home pay → a
-  suggested four-bucket plan drawn as one ring (the Home ring's band, cut into the buckets;
-  income no bucket covers stays as the bare track). Spending share by difficulty
+  suggested four-bucket plan drawn as one ring — a tactile dial: a groove pressed into the
+  surface, the buckets as rounded raised clay pieces set into it (stone necessities, graphite
+  guilt-free, and the darkest glossy ink for investments and savings, so wealth is what the eye
+  finds first), a raised disc in the centre for the number; income no bucket covers stays as
+  the empty groove. Spending share by difficulty
   (Easy 85% / Recommended 80% / Hard 75%) split by the Need:Want target; the rest is half
   invested, half saved. Toggling difficulty reshapes the ring live. Then "today, roughly"
   per bucket → Now vs Plan rings (% that builds wealth in the hole), monthly build, Need:Want now → target, the 12-month
