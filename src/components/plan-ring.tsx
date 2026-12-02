@@ -44,12 +44,15 @@ export function PlanRing({
   parts,
   size = "lg",
   label,
+  focus,
   className,
   children,
 }: {
   parts: PlanPart[]; // shares 0..1, in bucket order
   size?: "lg" | "sm";
   label: string;
+  /** Light up one piece; the others step back. */
+  focus?: PlanKind;
   className?: string;
   children?: React.ReactNode; // shown on the centre disc
 }) {
@@ -77,6 +80,8 @@ export function PlanRing({
       stroke: `url(#${id}-${p.kind})`,
       strokeWidth: piece,
       strokeLinecap: "round" as const,
+      opacity: focus && focus !== p.kind ? 0.1 : 1,
+      style: { transition: "opacity 300ms ease" },
     };
     if (drawn === 1 && shares[i] >= 0.999) {
       return <circle key={p.kind} cx={c} cy={c} r={rm} {...common} />;

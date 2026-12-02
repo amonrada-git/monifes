@@ -212,9 +212,18 @@ quiet). Phone frame: iPhone 13 / 390px.
   finds first), a raised disc in the centre for the number; income no bucket covers stays as
   the empty groove. Spending share by difficulty
   (Easy 85% / Recommended 80% / Hard 75%) split by the Need:Want target; the rest is half
-  invested, half saved. Toggling difficulty reshapes the ring live. Then "today, roughly"
-  per bucket → Now vs Plan rings (% that builds wealth in the hole), monthly build, Need:Want now → target, the 12-month
-  difference. Income + baseline live on `profiles` (migration 0002).
+  invested, half saved. Toggling difficulty reshapes the ring live.
+  The flow after take-home pay (decided 2026-12-02): **"Here's what a healthy month looks like"**
+  (the Recommended split as the ring + amounts) → **four "how close are you?" questions**, one per
+  bucket, its piece lit on a small ring, on a five-step scale (Far off · A bit off · Close · Right
+  there · Doing better; "better" = spending less, or investing/saving more) → **the suggested
+  plan**: average answer < 1.6 → Easy ("a way from a healthy month, so let's start gently"),
+  ≥ 3 → Hard ("already doing well — ready for a challenge?"), else Recommended; the suggested key
+  is marked, and choosing another says so — it's theirs to choose. "Use this plan" finishes.
+  The answers also become a rough baseline (spending ×1.4/1.2/1.05/1/0.85, wealth ×0/0.4/0.8/1/1.3
+  of the healthy amount) so Becoming can show where you started. (Replaced the typed "today,
+  roughly" amounts and the Now vs Plan comparison step.) Income + baseline live on `profiles`
+  (migration 0002).
 - ✅ Becoming tab (was "Goals" — named for the transformation, not a target): the plan, this month's spending vs plan per bucket, start → plan, redo.
 - ⏳ Launch needs: export my data, delete my account, privacy policy, deploy to monifes.com
 

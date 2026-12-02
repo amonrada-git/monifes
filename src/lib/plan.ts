@@ -24,6 +24,12 @@ function roundingStep(income: number): number {
   return income >= 100 ? 10 ** (Math.floor(Math.log10(income)) - 2) : 1;
 }
 
+/** An amount rounded the way the plan rounds it for this pay. */
+export function roundForPay(n: number, income: number): number {
+  const step = roundingStep(income);
+  return Math.round(n / step) * step;
+}
+
 export function suggestPlan(income: number, difficulty: Difficulty): Budget {
   const step = roundingStep(income);
   const round = (n: number) => Math.round(n / step) * step;

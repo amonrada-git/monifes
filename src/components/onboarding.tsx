@@ -4,19 +4,60 @@ import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronLeft, Lock } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { BUCKETS, Budget, Bucket, DIFFICULTIES, Difficulty } from "@/lib/types";
+import { BUCKETS, Budget, Bucket, DIFFICULTIES, Difficulty, difficultyOf } from "@/lib/types";
 import { currencyOf, flagForCurrency, formatMoney } from "@/lib/currencies";
-import { needShare, planParts, spendingOf, suggestPlan, totalOf, wealthOf } from "@/lib/plan";
+import { planParts, roundForPay, suggestPlan, wealthOf } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 import { AmountDisplay, Keypad, useAmountInput } from "./keypad";
-import { PlanRing, RingKey, Swatch, WealthShare, useCountUp } from "./plan-ring";
+import { PlanRing, Swatch, useCountUp } from "./plan-ring";
 import { WelcomeScenes } from "./welcome-scenes";
 import { CurrencySheet } from "./currency-sheet";
 import { CharacterBuilder } from "./character-builder";
 import { loadMe, saveMe, type Look } from "@/lib/character";
 
-type Step = "hello" | "look" | "welcome" | "income" | "plan" | "now" | "compare";
-const STEPS: Step[] = ["income", "plan", "now", "compare"];
+type Step = "hello" | "look" | "welcome" | "income" | "healthy" | "check" | "plan";
+const STEPS: Step[] = ["income", "healthy", "check", "plan"];
+
+/** How close are you? From far off to doing better than a healthy month. */
+const SCALE = ["Far off", "A bit off", "Close", "Right there", "Doing better"] as const;
+
+/** One question per bucket, against a healthy month's amount. */
+const CHECKS: Record<Bucket, { ask: (amount: string) => string; better: string }> = {
+  necessities: {
+    ask: (a) => `Do rent, food and bills come to about ${a}?`,
+    better: "Better means they cost you less.",
+  },
+  "guilt-free": {
+    ask: (a) => `Does your fun spending stay around ${a}?`,
+    better: "Better means you spend less on it.",
+  },
+  investments: {
+    ask: (a) => `Do you invest about ${a} a month?`,
+    better: "Better means you invest more.",
+  },
+  savings: {
+    ask: (a) => `Do you set aside about ${a} for goals?`,
+    better: "Better means you save more.",
+  },
+};
+
+// A rough "today" from the answers, as a share of the healthy amount, so
+// Becoming can show where you started. Spending: off means more. Wealth: off
+// means less (far off is nothing at all).
+const SPEND_FROM = [1.4, 1.2, 1.05, 1, 0.85];
+const WEALTH_FROM = [0, 0.4, 0.8, 1, 1.3];
+
+/** What the answers suggest: a long way off starts gently; already there is ready for more. */
+function suggestFrom(answers: number[]): Difficulty {
+  const avg = answers.reduce((t, a) => t + a, 0) / answers.length; // 0..4
+  return avg < 1.6 ? "easy" : avg >= 3 ? "hard" : "recommended";
+}
+
+const WHY: Record<Difficulty, string> = {
+  easy: "You’re a way from a healthy month, so let’s start gently — a plan you can keep.",
+  recommended: "You’re close already. This is where real change shows.",
+  hard: "You’re already doing well. Ready for a challenge?",
+};
 
 const SEEN_KEY = "monifes:onboarding:seen";
 
@@ -36,10 +77,10 @@ function markSeen() {
 }
 
 /**
- * The first run: you name and make a little clay you, then one number —
- * take-home pay — becomes a four-bucket plan drawn as a ring, set next to
- * where the money goes today. Each step saves as it goes, so leaving early
- * keeps what's done.
+ * The first run: you name and make a little clay you; then one number —
+ * take-home pay — shows what a healthy month looks like, four quick questions
+ * ask how close you are, and the answers suggest a plan (gentle if you're a
+ * way off, a challenge if you're already there) that you can still change.
  */
 export function Onboarding({
   startAt = "hello",
@@ -77,15 +118,10 @@ export function Onboarding({
   const [difficulty, setDifficulty] = useState<Difficulty>(data.settings.difficulty);
   const currency = currencyOf(currencyCode);
   const pay = useAmountInput(currency.decimals, data.income ? String(data.income) : "");
-  const [now, setNow] = useState<Record<Bucket, string>>(() => {
-    const b = data.baseline;
-    return {
-      necessities: b ? String(b.necessities) : "",
-      "guilt-free": b ? String(b["guilt-free"]) : "",
-      investments: b ? String(b.investments) : "",
-      savings: b ? String(b.savings) : "",
-    };
-  });
+  // The four "how close are you?" answers (index into SCALE), one bucket at a time.
+  const [answers, setAnswers] = useState<Partial<Record<Bucket, number>>>({});
+  const [ask, setAsk] = useState(0);
+  const [suggested, setSuggested] = useState<Difficulty | null>(null);
 
   const perMonth = (n: number) => {
     const f = 10 ** currency.decimals;
@@ -96,12 +132,21 @@ export function Onboarding({
     () => suggestPlan(income, difficulty),
     [income, difficulty],
   );
-  const baseline: Budget = {
-    necessities: Number(now.necessities) || 0,
-    "guilt-free": Number(now["guilt-free"]) || 0,
-    investments: Number(now.investments) || 0,
-    savings: Number(now.savings) || 0,
-  };
+  // A healthy month for this pay: what the questions measure against.
+  const healthy = useMemo(() => suggestPlan(income, "recommended"), [income]);
+
+  function answer(bucket: Bucket, a: number) {
+    setAnswers((prev) => ({ ...prev, [bucket]: a }));
+  }
+
+  function nextCheck() {
+    if (ask < BUCKETS.length - 1) return setAsk(ask + 1);
+    const picked = BUCKETS.map((b) => answers[b.key] ?? 2);
+    const d = suggestFrom(picked);
+    setSuggested(d);
+    setDifficulty(d);
+    setStep("plan");
+  }
 
   function meet() {
     saveMe({ name: name.trim(), look });
@@ -116,34 +161,42 @@ export function Onboarding({
   function acceptPlan() {
     updateSettings({ currency: currencyCode, difficulty });
     setBudget(plan);
-    setFinances({ income });
-    setStep("now");
-  }
-
-  function showComparison() {
-    setFinances({ baseline });
-    setStep("compare");
+    // where you started, roughly, from the answers — only if all four were given
+    const all = BUCKETS.every((b) => answers[b.key] !== undefined);
+    const baseline = all
+      ? (Object.fromEntries(
+          BUCKETS.map((b) => {
+            const from = b.side === "wealth" ? WEALTH_FROM : SPEND_FROM;
+            return [b.key, roundForPay(healthy[b.key] * from[answers[b.key]!], income)];
+          }),
+        ) as unknown as Budget)
+      : undefined;
+    setFinances(baseline ? { income, baseline } : { income });
+    finish();
   }
 
   const back: Partial<Record<Step, Step>> = {
     look: "hello",
     income: startAt === "hello" ? "welcome" : undefined,
-    plan: "income",
-    now: "plan",
-    compare: "now",
+    healthy: "income",
+    plan: "check",
   };
+
+  function goBack() {
+    if (step === "check" && ask > 0) return setAsk(ask - 1);
+    if (step === "check") return setStep("healthy");
+    const prev = back[step];
+    if (prev) setStep(prev);
+  }
 
   const screen = (
     <div className="fixed inset-0 z-50 flex flex-col bg-background">
       {step !== "welcome" && step !== "hello" && (
         <header className="flex items-center justify-between px-3 pb-1 pt-4">
           <button
-            onClick={() => {
-              const prev = back[step];
-              if (prev) setStep(prev);
-            }}
+            onClick={goBack}
             aria-label="Back"
-            className={cn("rounded-full p-2 text-muted", !back[step] && "invisible")}
+            className={cn("rounded-full p-2 text-muted", !back[step] && step !== "check" && "invisible")}
           >
             <ChevronLeft size={22} />
           </button>
@@ -160,7 +213,7 @@ export function Onboarding({
           </div>
           <button
             onClick={finish}
-            className={cn("px-2 py-2 text-sm text-muted", step === "compare" && "invisible")}
+            className="px-2 py-2 text-sm text-muted"
           >
             Skip
           </button>
@@ -315,11 +368,67 @@ export function Onboarding({
                 )
               }
             >
-              <PrimaryButton disabled={income <= 0} onClick={() => setStep("plan")}>
+              <PrimaryButton
+                disabled={income <= 0}
+                onClick={() => {
+                  setAsk(0);
+                  setStep("healthy");
+                }}
+              >
                 Show me
               </PrimaryButton>
             </Footer>
           </div>
+        )}
+
+        {step === "healthy" && (
+          <div key="healthy" className="rise flex flex-1 flex-col pt-4">
+            <p className="text-sm text-muted">For {formatMoney(income, currencyCode)} a month</p>
+            <h1 className="mt-1 text-[28px] font-medium leading-tight">
+              Here’s what a healthy month looks like.
+            </h1>
+            <PlanRing
+              parts={planParts(healthy, income)}
+              label={`A healthy month for ${formatMoney(income, currencyCode)}, split into four`}
+              className="mt-7"
+            >
+              <span className="tnum text-xl font-medium">{formatMoney(income, currencyCode)}</span>
+              <span className="mt-0.5 text-xs text-muted">take-home</span>
+            </PlanRing>
+            <ul className="mt-7 flex flex-col gap-3">
+              {BUCKETS.map((b) => (
+                <PlanRow
+                  key={b.key}
+                  bucket={b.key}
+                  label={b.label}
+                  amount={healthy[b.key]}
+                  share={healthy[b.key] / income}
+                  currency={currencyCode}
+                />
+              ))}
+            </ul>
+            <p className="mt-6 text-sm leading-relaxed text-muted">
+              Next, four quick questions on how close you are today. There are no wrong answers.
+            </p>
+            <Footer>
+              <PrimaryButton onClick={() => setStep("check")}>See how I compare</PrimaryButton>
+            </Footer>
+          </div>
+        )}
+
+        {step === "check" && (
+          <HowClose
+            key={BUCKETS[ask].key}
+            index={ask}
+            bucket={BUCKETS[ask].key}
+            label={BUCKETS[ask].label}
+            healthy={healthy}
+            income={income}
+            currency={currencyCode}
+            value={answers[BUCKETS[ask].key]}
+            onAnswer={(a) => answer(BUCKETS[ask].key, a)}
+            onNext={nextCheck}
+          />
         )}
 
         {step === "plan" && (
@@ -328,62 +437,9 @@ export function Onboarding({
             plan={plan}
             currency={currencyCode}
             difficulty={difficulty}
+            suggested={suggested}
             onDifficulty={setDifficulty}
             onAccept={acceptPlan}
-          />
-        )}
-
-        {step === "now" && (
-          <div key="now" className="rise flex flex-1 flex-col pt-4">
-            <h1 className="text-[28px] font-medium leading-tight">And today, roughly?</h1>
-            <p className="mt-2 text-sm leading-relaxed text-muted">
-              What goes to each in a usual month. A guess is fine — this is only your starting
-              point, not a test.
-            </p>
-
-            <div className="mt-6 flex flex-col gap-2">
-              {BUCKETS.map((b) => (
-                <label
-                  key={b.key}
-                  className="raised flex items-center gap-3 rounded-2xl px-4 py-3"
-                >
-                  <Swatch kind={b.key} />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="text-[15px] font-medium">{b.label}</span>
-                    <span className="text-xs text-muted">
-                      Plan {formatMoney(plan[b.key], currencyCode)}
-                    </span>
-                  </span>
-                  <span className="text-muted">{currency.symbol}</span>
-                  <input
-                    inputMode="numeric"
-                    placeholder="0"
-                    value={now[b.key] ? Number(now[b.key]).toLocaleString("en-US") : ""}
-                    onChange={(e) =>
-                      setNow((n) => ({ ...n, [b.key]: e.target.value.replace(/\D/g, "").slice(0, 10) }))
-                    }
-                    className="tnum w-28 bg-transparent text-right text-lg font-medium placeholder:text-muted-2 focus:outline-none"
-                  />
-                </label>
-              ))}
-            </div>
-
-            <Footer below={<TextButton onClick={finish}>I’ll do this later</TextButton>}>
-              <PrimaryButton disabled={totalOf(baseline) <= 0} onClick={showComparison}>
-                See where I’m headed
-              </PrimaryButton>
-            </Footer>
-          </div>
-        )}
-
-        {step === "compare" && (
-          <Compare
-            income={income}
-            plan={plan}
-            baseline={baseline}
-            currency={currencyCode}
-            difficulty={difficulty}
-            onDone={finish}
           />
         )}
       </div>
@@ -450,6 +506,7 @@ function PlanReveal({
   plan,
   currency,
   difficulty,
+  suggested,
   onDifficulty,
   onAccept,
 }: {
@@ -457,6 +514,8 @@ function PlanReveal({
   plan: Budget;
   currency: string;
   difficulty: Difficulty;
+  /** What the answers pointed to, if they were given. */
+  suggested: Difficulty | null;
   onDifficulty: (d: Difficulty) => void;
   onAccept: () => void;
 }) {
@@ -464,7 +523,9 @@ function PlanReveal({
 
   return (
     <div key="plan" className="rise flex flex-1 flex-col pt-4">
-      <p className="text-sm text-muted">Your plan for {formatMoney(income, currency)}</p>
+      <p className="text-sm text-muted">
+        {suggested ? "Suggested for" : "Your plan for"} {formatMoney(income, currency)}
+      </p>
       <h1 className="mt-1 text-[28px] font-medium leading-tight">
         Build <span className="tnum">{formatMoney(wealth, currency)}</span> of wealth{" "}
         <span className="block">every month.</span>
@@ -473,6 +534,13 @@ function PlanReveal({
         {formatMoney(plan.investments, currency)} invested · {formatMoney(plan.savings, currency)} saved
         for goals
       </p>
+      {suggested && (
+        <p className="mt-4 text-[15px] leading-relaxed">
+          {difficulty === suggested
+            ? WHY[suggested]
+            : `You chose ${difficultyOf(difficulty).label}. Your answers suggested ${difficultyOf(suggested).label} — it’s yours to choose.`}
+        </p>
+      )}
 
       <PlanRing
         parts={planParts(plan, income)}
@@ -510,7 +578,7 @@ function PlanReveal({
             >
               <span className="tnum text-[15px] font-medium">{d.ratio}</span>
               <span className={cn("text-[11px]", d.key === difficulty ? "opacity-70" : "text-muted")}>
-                {d.label}
+                {d.key === suggested ? `${d.label} · suggested` : d.label}
               </span>
             </button>
           ))}
@@ -550,96 +618,97 @@ function PlanRow({
   );
 }
 
-function Compare({
+/**
+ * One "how close are you?" question: the healthy amount for a bucket, that
+ * piece lit up on the ring, and a five-step scale from far off to doing better.
+ */
+function HowClose({
+  index,
+  bucket,
+  label,
+  healthy,
   income,
-  plan,
-  baseline,
   currency,
-  difficulty,
-  onDone,
+  value,
+  onAnswer,
+  onNext,
 }: {
+  index: number;
+  bucket: Bucket;
+  label: string;
+  healthy: Budget;
   income: number;
-  plan: Budget;
-  baseline: Budget;
   currency: string;
-  difficulty: Difficulty;
-  onDone: () => void;
+  value: number | undefined;
+  onAnswer: (a: number) => void;
+  onNext: () => void;
 }) {
-  const nowWealth = wealthOf(baseline);
-  const planWealth = wealthOf(plan);
-  const yearMore = (planWealth - nowWealth) * 12;
-  const gap = income - totalOf(baseline); // > 0 unaccounted, < 0 overspending
-  const nowNeed = needShare(baseline);
-  const target = DIFFICULTIES.find((d) => d.key === difficulty)!;
-  const pct = (n: number) => Math.round(n * 100);
-
+  const check = CHECKS[bucket];
   return (
-    <div key="compare" className="rise flex flex-1 flex-col pt-4">
-      <h1 className="text-[28px] font-medium leading-tight">Where you are, where you’re going.</h1>
-
-      <div className="mt-7 grid grid-cols-2 gap-4">
-        <figure>
-          <figcaption className="mb-3 text-center text-[13px] font-medium text-muted">Now</figcaption>
-          <PlanRing parts={planParts(baseline, income)} size="sm" label="Where your money goes now">
-            <WealthShare budget={baseline} income={income} />
-          </PlanRing>
-        </figure>
-        <figure>
-          <figcaption className="mb-3 text-center text-[13px] font-medium text-muted">Plan</figcaption>
-          <PlanRing parts={planParts(plan, income)} size="sm" label="Where your money goes on the plan">
-            <WealthShare budget={plan} income={income} />
-          </PlanRing>
-        </figure>
-      </div>
-      <RingKey className="mt-5" />
-
-      <div className="mt-8 flex flex-col gap-4">
-        <Line label="Wealth you build each month">
-          <span className="tnum">{formatMoney(nowWealth, currency)}</span>
-          <span className="text-muted"> → </span>
-          <span className="tnum">{formatMoney(planWealth, currency)}</span>
-        </Line>
-        {nowNeed !== null && spendingOf(baseline) > 0 && (
-          <Line label="Need : Want">
-            <span className="tnum">
-              {pct(nowNeed)}:{100 - pct(nowNeed)}
-            </span>
-            <span className="text-muted"> → </span>
-            <span className="tnum">{target.ratio.replace(/\s/g, "")}</span>
-          </Line>
-        )}
+    <div className="rise flex flex-1 flex-col pt-4">
+      <div className="flex items-center gap-4">
+        <PlanRing
+          parts={planParts(healthy, income)}
+          size="sm"
+          focus={bucket}
+          label={`${label}: ${formatMoney(healthy[bucket], currency)} of a healthy month`}
+          className="mx-0 shrink-0"
+        >
+          <span className="tnum text-[15px] font-medium">
+            {Math.round((healthy[bucket] / income) * 100)}%
+          </span>
+        </PlanRing>
+        <div className="min-w-0">
+          <p className="text-[13px] text-muted">{index + 1} of 4</p>
+          <p className="mt-1 flex items-center gap-2 text-[15px] font-medium">
+            <Swatch kind={bucket} />
+            {label}
+          </p>
+          <p className="tnum mt-0.5 text-sm text-muted">{formatMoney(healthy[bucket], currency)} a month</p>
+        </div>
       </div>
 
-      <p className="mt-6 text-[15px] leading-relaxed">
-        {yearMore > 0
-          ? `That’s ${formatMoney(yearMore, currency)} more set aside by this time next year — before any growth.`
-          : "You’re already building at least as much wealth as the plan. Lovely — keep going."}
-      </p>
-      {gap < 0 && (
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          Right now about {formatMoney(-gap, currency)} more goes out than comes in each month. The
-          plan closes that gap.
+      <h1 className="mt-7 text-[26px] font-medium leading-tight">
+        {check.ask(formatMoney(healthy[bucket], currency))}
+      </h1>
+      <p className="mt-2 text-sm text-muted">{check.better}</p>
+
+      <div className="mt-8" role="radiogroup" aria-label="How close are you?">
+        <div className="tray grid grid-cols-5 gap-1 rounded-2xl p-1.5">
+          {SCALE.map((s, i) => (
+            <button
+              key={s}
+              role="radio"
+              aria-checked={value === i}
+              aria-label={s}
+              onClick={() => onAnswer(i)}
+              className={cn(
+                "flex h-14 items-center justify-center rounded-xl transition active:scale-95",
+                value === i ? "key-on" : "text-muted",
+              )}
+            >
+              {/* steps that grow from far off to doing better */}
+              <span
+                className={cn("rounded-full", value === i ? "bg-background" : "bg-muted-2")}
+                style={{ width: 6 + i * 3, height: 6 + i * 3 }}
+              />
+            </button>
+          ))}
+        </div>
+        <div className="mt-2 flex justify-between px-1 text-xs text-muted">
+          <span>Far off</span>
+          <span>Better</span>
+        </div>
+        <p key={value ?? "none"} className="rise mt-6 h-7 text-center text-[19px] font-medium">
+          {value === undefined ? "" : SCALE[value]}
         </p>
-      )}
-      {gap > 0 && (
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          About {formatMoney(gap, currency)} a month isn’t accounted for yet (the empty part of the ring).
-          Logging what you spend will show where it goes.
-        </p>
-      )}
+      </div>
 
       <Footer>
-        <PrimaryButton onClick={onDone}>Start</PrimaryButton>
+        <PrimaryButton disabled={value === undefined} onClick={onNext}>
+          {index < 3 ? "Next" : "See my plan"}
+        </PrimaryButton>
       </Footer>
-    </div>
-  );
-}
-
-function Line({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between border-b border-border/50 pb-3">
-      <span className="text-sm text-muted">{label}</span>
-      <span className="text-lg font-medium">{children}</span>
     </div>
   );
 }
