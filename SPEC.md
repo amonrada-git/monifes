@@ -214,9 +214,13 @@ quiet). Phone frame: iPhone 13 / 390px.
   (Easy 85% / Recommended 80% / Hard 75%) split by the Need:Want target; the rest is half
   invested, half saved. Toggling difficulty reshapes the ring live.
   The flow after take-home pay (decided 2026-12-02): **"Here's what a healthy month looks like"**
-  (the Recommended split as the ring + amounts) → **four "how close are you?" questions**, one per
-  bucket, its piece lit on a small ring, on a five-step scale (Far off · A bit off · Close · Right
-  there · Doing better; "better" = spending less, or investing/saving more) → **the suggested
+  (the Recommended split as the ring + amounts) → **"How close are you today?"**: all four buckets
+  on one page as cards (no ring — the page before showed it), each on a five-step scale (Far off ·
+  A bit off · Close · Right there · Doing better; "better" = spending less, or investing/saving
+  more). Every answer reacts, kindly at every step: a soft settle for the "off" answers, a bounce
+  for Close, a ripple for Right there, a burst of gold stars for Doing better. A first answer glides
+  on to the next question; the last glides to the end and brings the button back. Motion is off
+  for reduced-motion users. → **the suggested
   plan**: average answer < 1.6 → Easy ("a way from a healthy month, so let's start gently"),
   ≥ 3 → Hard ("already doing well — ready for a challenge?"), else Recommended; the suggested key
   is marked, and choosing another says so — it's theirs to choose. "Use this plan" finishes.

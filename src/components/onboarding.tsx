@@ -118,9 +118,8 @@ export function Onboarding({
   const [difficulty, setDifficulty] = useState<Difficulty>(data.settings.difficulty);
   const currency = currencyOf(currencyCode);
   const pay = useAmountInput(currency.decimals, data.income ? String(data.income) : "");
-  // The four "how close are you?" answers (index into SCALE), one bucket at a time.
+  // The four "how close are you?" answers (index into SCALE).
   const [answers, setAnswers] = useState<Partial<Record<Bucket, number>>>({});
-  const [ask, setAsk] = useState(0);
   const [suggested, setSuggested] = useState<Difficulty | null>(null);
 
   const perMonth = (n: number) => {
@@ -139,8 +138,7 @@ export function Onboarding({
     setAnswers((prev) => ({ ...prev, [bucket]: a }));
   }
 
-  function nextCheck() {
-    if (ask < BUCKETS.length - 1) return setAsk(ask + 1);
+  function showSuggestion() {
     const picked = BUCKETS.map((b) => answers[b.key] ?? 2);
     const d = suggestFrom(picked);
     setSuggested(d);
@@ -183,7 +181,6 @@ export function Onboarding({
   };
 
   function goBack() {
-    if (step === "check" && ask > 0) return setAsk(ask - 1);
     if (step === "check") return setStep("healthy");
     const prev = back[step];
     if (prev) setStep(prev);
@@ -370,10 +367,7 @@ export function Onboarding({
             >
               <PrimaryButton
                 disabled={income <= 0}
-                onClick={() => {
-                  setAsk(0);
-                  setStep("healthy");
-                }}
+                onClick={() => setStep("healthy")}
               >
                 Show me
               </PrimaryButton>
@@ -418,16 +412,11 @@ export function Onboarding({
 
         {step === "check" && (
           <HowClose
-            key={BUCKETS[ask].key}
-            index={ask}
-            bucket={BUCKETS[ask].key}
-            label={BUCKETS[ask].label}
             healthy={healthy}
-            income={income}
             currency={currencyCode}
-            value={answers[BUCKETS[ask].key]}
-            onAnswer={(a) => answer(BUCKETS[ask].key, a)}
-            onNext={nextCheck}
+            answers={answers}
+            onAnswer={answer}
+            onDone={showSuggestion}
           />
         )}
 
@@ -619,97 +608,187 @@ function PlanRow({
 }
 
 /**
- * One "how close are you?" question: the healthy amount for a bucket, that
- * piece lit up on the ring, and a five-step scale from far off to doing better.
+ * "How close are you today?" — all four buckets on one page, each against a
+ * healthy month, on a five-step scale from far off to doing better. Every
+ * answer gets a small, kind reaction (stars for doing better), and the page
+ * glides on to the next question.
  */
 function HowClose({
-  index,
-  bucket,
-  label,
   healthy,
-  income,
   currency,
-  value,
+  answers,
   onAnswer,
-  onNext,
+  onDone,
 }: {
-  index: number;
-  bucket: Bucket;
-  label: string;
   healthy: Budget;
-  income: number;
   currency: string;
-  value: number | undefined;
-  onAnswer: (a: number) => void;
-  onNext: () => void;
+  answers: Partial<Record<Bucket, number>>;
+  onAnswer: (bucket: Bucket, a: number) => void;
+  onDone: () => void;
 }) {
-  const check = CHECKS[bucket];
+  const cards = useRef<(HTMLDivElement | null)[]>([]);
+  const done = BUCKETS.every((b) => answers[b.key] !== undefined);
+
+  function pick(i: number, a: number) {
+    const first = answers[BUCKETS[i].key] === undefined;
+    const last = BUCKETS.every((b, j) => j === i || answers[b.key] !== undefined);
+    onAnswer(BUCKETS[i].key, a);
+    if (!first) return;
+    // the first answer to a question carries you on to the next one; the
+    // last carries you to the end, which brings the button back
+    const behavior = reduceMotion() ? "auto" : "smooth";
+    const next = cards.current[i + 1];
+    setTimeout(() => {
+      if (last) cards.current[i]?.closest("[data-footer]")?.scrollTo({ top: 1e6, behavior });
+      else next?.scrollIntoView({ behavior, block: "center" });
+    }, 650);
+  }
+
   return (
     <div className="rise flex flex-1 flex-col pt-4">
-      <div className="flex items-center gap-4">
-        <PlanRing
-          parts={planParts(healthy, income)}
-          size="sm"
-          focus={bucket}
-          label={`${label}: ${formatMoney(healthy[bucket], currency)} of a healthy month`}
-          className="mx-0 shrink-0"
-        >
-          <span className="tnum text-[15px] font-medium">
-            {Math.round((healthy[bucket] / income) * 100)}%
-          </span>
-        </PlanRing>
-        <div className="min-w-0">
-          <p className="text-[13px] text-muted">{index + 1} of 4</p>
-          <p className="mt-1 flex items-center gap-2 text-[15px] font-medium">
-            <Swatch kind={bucket} />
-            {label}
-          </p>
-          <p className="tnum mt-0.5 text-sm text-muted">{formatMoney(healthy[bucket], currency)} a month</p>
-        </div>
-      </div>
+      <h1 className="text-[28px] font-medium leading-tight">How close are you today?</h1>
+      <p className="mt-2 text-sm text-muted">Compared with a healthy month. There are no wrong answers.</p>
 
-      <h1 className="mt-7 text-[26px] font-medium leading-tight">
-        {check.ask(formatMoney(healthy[bucket], currency))}
-      </h1>
-      <p className="mt-2 text-sm text-muted">{check.better}</p>
-
-      <div className="mt-8" role="radiogroup" aria-label="How close are you?">
-        <div className="tray grid grid-cols-5 gap-1 rounded-2xl p-1.5">
-          {SCALE.map((s, i) => (
-            <button
-              key={s}
-              role="radio"
-              aria-checked={value === i}
-              aria-label={s}
-              onClick={() => onAnswer(i)}
-              className={cn(
-                "flex h-14 items-center justify-center rounded-xl transition active:scale-95",
-                value === i ? "key-on" : "text-muted",
-              )}
+      <div className="mt-6 flex flex-col gap-3">
+        {BUCKETS.map((b, i) => {
+          const value = answers[b.key];
+          return (
+            <div
+              key={b.key}
+              ref={(el) => {
+                cards.current[i] = el;
+              }}
+              className="raised rounded-[22px] px-4 pb-3 pt-4"
             >
-              {/* steps that grow from far off to doing better */}
-              <span
-                className={cn("rounded-full", value === i ? "bg-background" : "bg-muted-2")}
-                style={{ width: 6 + i * 3, height: 6 + i * 3 }}
-              />
-            </button>
-          ))}
-        </div>
-        <div className="mt-2 flex justify-between px-1 text-xs text-muted">
-          <span>Far off</span>
-          <span>Better</span>
-        </div>
-        <p key={value ?? "none"} className="rise mt-6 h-7 text-center text-[19px] font-medium">
-          {value === undefined ? "" : SCALE[value]}
-        </p>
+              <div className="flex items-center gap-2 text-[13px] text-muted">
+                <Swatch kind={b.key} />
+                <span className="flex-1">{b.label}</span>
+                <span className="tnum">{formatMoney(healthy[b.key], currency)}</span>
+              </div>
+              <p className="mt-2 text-[17px] font-medium leading-snug">
+                {CHECKS[b.key].ask(formatMoney(healthy[b.key], currency))}
+              </p>
+              <p className="mt-1 text-xs text-muted">{CHECKS[b.key].better}</p>
+              <Scale label={b.label} value={value} onPick={(a) => pick(i, a)} />
+            </div>
+          );
+        })}
       </div>
 
-      <Footer>
-        <PrimaryButton disabled={value === undefined} onClick={onNext}>
-          {index < 3 ? "Next" : "See my plan"}
+      <Footer
+        below={
+          !done && (
+            <p className="text-xs text-muted">
+              {BUCKETS.filter((b) => answers[b.key] !== undefined).length} of 4 answered
+            </p>
+          )
+        }
+      >
+        <PrimaryButton disabled={!done} onClick={onDone}>
+          See my plan
         </PrimaryButton>
       </Footer>
     </div>
+  );
+}
+
+const reduceMotion = () =>
+  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** The five steps, as keys that grow from far off to doing better — each answer reacts. */
+function Scale({
+  label,
+  value,
+  onPick,
+}: {
+  label: string;
+  value: number | undefined;
+  onPick: (a: number) => void;
+}) {
+  // bumps on every tap, so the same answer tapped again plays again
+  const [burst, setBurst] = useState(0);
+  return (
+    <div className="mt-3">
+      <div className="tray grid grid-cols-5 gap-1 rounded-2xl p-1" role="radiogroup" aria-label={`${label}: how close are you?`}>
+        {SCALE.map((s, i) => {
+          const on = value === i;
+          return (
+            <button
+              key={s}
+              role="radio"
+              aria-checked={on}
+              aria-label={s}
+              onClick={() => {
+                onPick(i);
+                setBurst((n) => n + 1);
+              }}
+              className={cn(
+                "relative flex h-11 items-center justify-center rounded-xl transition",
+                on ? "key-on" : "text-muted",
+              )}
+            >
+              <span
+                key={on ? burst : "idle"}
+                className={cn(
+                  "rounded-full",
+                  on ? "bg-background" : "bg-muted-2",
+                  on && ["react-settle", "react-settle", "react-bounce", "react-bounce", "react-bounce"][i],
+                )}
+                style={{ width: 6 + i * 3, height: 6 + i * 3 }}
+              />
+              {on && i === 3 && <span key={`r${burst}`} aria-hidden className="react-ripple" />}
+              {on && i === 4 && <Stars key={`s${burst}`} />}
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-1.5 flex items-center justify-between px-1 text-xs text-muted">
+        <span>Far off</span>
+        <span key={value ?? "none"} className="rise text-[13px] font-medium text-foreground">
+          {value === undefined ? "" : SCALE[value]}
+        </span>
+        <span>Better</span>
+      </div>
+    </div>
+  );
+}
+
+/** A little burst of gold stars from the key: doing better than a healthy month. */
+const STARS = Array.from({ length: 10 }, (_, i) => {
+  const a = (i / 10) * Math.PI * 2 - Math.PI / 2 + (i % 2 ? 0.25 : -0.1);
+  const d = 44 + (i % 3) * 16;
+  return { x: Math.cos(a) * d, y: Math.sin(a) * d - 14, size: 13 + (i % 3) * 4, delay: (i % 3) * 50, spin: (i % 2 ? 1 : -1) * 140 };
+});
+
+function Stars() {
+  return (
+    <span aria-hidden className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+      {STARS.map((s, i) => (
+        <svg
+          key={i}
+          viewBox="0 0 24 24"
+          width={s.size}
+          height={s.size}
+          className="react-star absolute"
+          style={
+            {
+              "--x": `${s.x}px`,
+              "--y": `${s.y}px`,
+              "--spin": `${s.spin}deg`,
+              animationDelay: `${s.delay}ms`,
+            } as React.CSSProperties
+          }
+        >
+          <path
+            d="M12 2.5l2.7 6.2 6.8.6-5.1 4.5 1.5 6.6L12 17l-5.9 3.4 1.5-6.6-5.1-4.5 6.8-.6z"
+            fill="#f2c14e"
+            stroke="#c98a1e"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ))}
+    </span>
   );
 }
 
