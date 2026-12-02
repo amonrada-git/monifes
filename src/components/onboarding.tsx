@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft } from "lucide-react";
+import { Check, ChevronLeft, Lock } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { BUCKETS, Budget, Bucket, DIFFICULTIES, Difficulty } from "@/lib/types";
 import { CURRENCIES, currencyOf, formatMoney } from "@/lib/currencies";
@@ -67,6 +67,8 @@ export function Onboarding({
   const [me] = useState(loadMe);
   const [name, setName] = useState(me.name);
   const [look, setLook] = useState<Look>(me.look);
+  // Pay that changes month to month: ask for a typical month instead.
+  const [varies, setVaries] = useState(false);
   const [currencyCode, setCurrencyCode] = useState(data.settings.currency);
   const [difficulty, setDifficulty] = useState<Difficulty>(data.settings.difficulty);
   const currency = currencyOf(currencyCode);
@@ -218,9 +220,13 @@ export function Onboarding({
         {step === "income" && (
           <div key="income" className="rise flex flex-1 flex-col pt-4">
             <h1 className="text-[28px] font-medium leading-tight">
-              What lands in your account each month?
+              {varies ? "What lands in a typical month?" : "What lands in your account each month?"}
             </h1>
-            <p className="mt-2 text-sm text-muted">Your take-home pay, after tax.</p>
+            <p className="mt-2 text-sm text-muted">
+              {varies
+                ? "Think of an ordinary month — not your best or your worst."
+                : "Your take-home pay, after tax."}
+            </p>
 
             <div className="tray mt-5 inline-flex gap-1 self-start rounded-2xl p-1">
               {CURRENCIES.map((c) => (
@@ -242,11 +248,35 @@ export function Onboarding({
 
             <div className="mt-auto pt-8">
               <AmountDisplay symbol={currency.symbol} value={pay.value} />
-              <div className="mt-8">
+              <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-muted">
+                <Lock size={12} aria-hidden />
+                A rough number is fine. Only you can see it.
+              </p>
+              <div className="mt-6">
                 <Keypad allowDecimal={currency.decimals > 0} onPress={pay.press} />
               </div>
             </div>
-            <Footer className="mt-0">
+            <Footer
+              className="mt-0"
+              below={
+                <button
+                  role="checkbox"
+                  aria-checked={varies}
+                  onClick={() => setVaries((v) => !v)}
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-muted"
+                >
+                  <span
+                    className={cn(
+                      "flex h-[18px] w-[18px] items-center justify-center rounded-[6px] border border-muted-2 transition",
+                      varies && "border-foreground bg-foreground text-background",
+                    )}
+                  >
+                    {varies && <Check size={12} strokeWidth={3} />}
+                  </span>
+                  My pay changes month to month
+                </button>
+              }
+            >
               <PrimaryButton disabled={income <= 0} onClick={() => setStep("plan")}>
                 Show me
               </PrimaryButton>

@@ -194,6 +194,10 @@ quiet). Phone frame: iPhone 13 / 390px.
   screen (a pinned footer of one height: button + a line below for a quiet link or note), and
   the step scrolls under it. Scrolling down slides the footer away so the options are easy to
   reach; scrolling up, or reaching the end, brings it back.
+- ✅ Take-home pay step: "What lands in your account each month?" with a reassurance under the
+  number ("A rough number is fine. Only you can see it.") and a "My pay changes month to month"
+  check that turns the question into "What lands in a typical month?" (an ordinary month, not
+  the best or worst). The check only changes the wording; it isn't saved.
 - ✅ Onboarding "magic moment" (first run, or Becoming → Make my plan): take-home pay → a
   suggested four-bucket plan drawn as one ring (the Home ring's band, cut into the buckets;
   income no bucket covers stays as the bare track). Spending share by difficulty
