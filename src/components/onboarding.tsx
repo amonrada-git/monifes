@@ -2,15 +2,16 @@
 
 import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronLeft, Lock } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, Lock } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { BUCKETS, Budget, Bucket, DIFFICULTIES, Difficulty } from "@/lib/types";
-import { CURRENCIES, currencyOf, formatMoney } from "@/lib/currencies";
+import { currencyOf, flagForCurrency, formatMoney } from "@/lib/currencies";
 import { needShare, planParts, spendingOf, suggestPlan, totalOf, wealthOf } from "@/lib/plan";
 import { cn } from "@/lib/utils";
 import { AmountDisplay, Keypad, useAmountInput } from "./keypad";
 import { PlanRing, RingKey, Swatch, WealthShare, useCountUp } from "./plan-ring";
 import { WelcomeScenes } from "./welcome-scenes";
+import { CurrencySheet } from "./currency-sheet";
 import { CharacterBuilder } from "./character-builder";
 import { loadMe, saveMe, type Look } from "@/lib/character";
 
@@ -69,6 +70,9 @@ export function Onboarding({
   const [look, setLook] = useState<Look>(me.look);
   // Pay that changes month to month: ask for a typical month instead.
   const [varies, setVaries] = useState(false);
+  // Typed per month or per year (a year is split into twelve; the plan is monthly).
+  const [period, setPeriod] = useState<"month" | "year">("month");
+  const [picking, setPicking] = useState(false);
   const [currencyCode, setCurrencyCode] = useState(data.settings.currency);
   const [difficulty, setDifficulty] = useState<Difficulty>(data.settings.difficulty);
   const currency = currencyOf(currencyCode);
@@ -83,10 +87,14 @@ export function Onboarding({
     };
   });
 
-  const income = pay.amount;
+  const perMonth = (n: number) => {
+    const f = 10 ** currency.decimals;
+    return Math.round((n / 12) * f) / f;
+  };
+  const income = period === "year" ? perMonth(pay.amount) : pay.amount;
   const plan = useMemo(
-    () => suggestPlan(income, difficulty, currencyCode),
-    [income, difficulty, currencyCode],
+    () => suggestPlan(income, difficulty),
+    [income, difficulty],
   );
   const baseline: Budget = {
     necessities: Number(now.necessities) || 0,
@@ -220,30 +228,54 @@ export function Onboarding({
         {step === "income" && (
           <div key="income" className="rise flex flex-1 flex-col pt-4">
             <h1 className="text-[28px] font-medium leading-tight">
-              {varies ? "What lands in a typical month?" : "What lands in your account each month?"}
+              {period === "year"
+                ? "What do you take home in a year?"
+                : varies
+                  ? "What lands in a typical month?"
+                  : "What lands in your account each month?"}
             </h1>
             <p className="mt-2 text-sm text-muted">
-              {varies
-                ? "Think of an ordinary month — not your best or your worst."
-                : "Your take-home pay, after tax."}
+              {period === "year"
+                ? "After tax. We’ll split it into months for you."
+                : varies
+                  ? "Think of an ordinary month — not your best or your worst."
+                  : "Your take-home pay, after tax."}
             </p>
 
-            <div className="tray mt-5 inline-flex gap-1 self-start rounded-2xl p-1">
-              {CURRENCIES.map((c) => (
-                <button
-                  key={c.code}
-                  onClick={() => {
-                    setCurrencyCode(c.code);
-                    pay.setValue("");
-                  }}
-                  className={cn(
-                    "h-9 rounded-xl px-4 text-xs transition",
-                    c.code === currencyCode ? "key-on" : "text-muted",
-                  )}
-                >
-                  {c.symbol} {c.code}
-                </button>
-              ))}
+            <div className="mt-5 flex items-center justify-between gap-3">
+              <div className="tray inline-flex gap-1 rounded-2xl p-1" role="radiogroup" aria-label="Per">
+                {(["month", "year"] as const).map((p) => (
+                  <button
+                    key={p}
+                    role="radio"
+                    aria-checked={period === p}
+                    onClick={() => {
+                      if (p === period) return;
+                      // carry the number across: a month ×12, a year ÷12
+                      if (pay.amount > 0)
+                        pay.setValue(String(p === "year" ? pay.amount * 12 : perMonth(pay.amount)));
+                      setPeriod(p);
+                    }}
+                    className={cn(
+                      "h-9 rounded-xl px-4 text-[13px] transition",
+                      period === p ? "key-on" : "text-muted",
+                    )}
+                  >
+                    {p === "month" ? "Monthly" : "Yearly"}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => setPicking(true)}
+                aria-label={`Currency: ${currency.name}. Change`}
+                className="raised flex h-11 items-center gap-2 rounded-2xl pl-3 pr-2.5 text-[13px] transition active:scale-[0.98]"
+              >
+                <span className="text-lg leading-none" aria-hidden>
+                  {flagForCurrency(currency.code)}
+                </span>
+                <span className="tnum font-medium">{currency.code}</span>
+                <ChevronDown size={15} className="text-muted" />
+              </button>
             </div>
 
             <div className="mt-auto pt-8">
@@ -259,6 +291,11 @@ export function Onboarding({
             <Footer
               className="mt-0"
               below={
+                period === "year" ? (
+                  <p className="text-sm text-muted">
+                    {income > 0 ? `That’s about ${formatMoney(income, currencyCode)} a month` : ""}
+                  </p>
+                ) : (
                 <button
                   role="checkbox"
                   aria-checked={varies}
@@ -275,6 +312,7 @@ export function Onboarding({
                   </span>
                   My pay changes month to month
                 </button>
+                )
               }
             >
               <PrimaryButton disabled={income <= 0} onClick={() => setStep("plan")}>
@@ -352,9 +390,29 @@ export function Onboarding({
     </div>
   );
 
+  const sheet = picking && (
+    <CurrencySheet
+      value={currencyCode}
+      onPick={(code) => {
+        setCurrencyCode(code);
+        // keep the number; drop decimals the new currency doesn't use
+        const d = currencyOf(code).decimals;
+        const [whole, frac] = pay.value.split(".");
+        pay.setValue(frac === undefined ? whole : d === 0 ? whole : `${whole}.${frac.slice(0, d)}`);
+      }}
+      onClose={() => setPicking(false)}
+    />
+  );
+
   // Above the whole phone, tab bar included — not just the scrolling page.
   const host = typeof document === "undefined" ? null : document.getElementById("phone");
-  return host ? createPortal(screen, host) : screen;
+  const all = (
+    <>
+      {screen}
+      {sheet}
+    </>
+  );
+  return host ? createPortal(all, host) : all;
 }
 
 function Welcome({

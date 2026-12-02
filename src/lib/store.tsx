@@ -22,6 +22,7 @@ import {
   sanitizeBudget,
 } from "./types";
 import { dayKey } from "./compute";
+import { isCurrency } from "./currencies";
 import { supabase } from "./supabase";
 import { Op, applyOp, fetchAll, flush, isOp, isUuid } from "./sync";
 import { makeId } from "./utils";
@@ -123,7 +124,7 @@ function sanitize(parsed: Partial<AppData>): AppData {
   const s = parsed.settings;
   const settings: Settings = {
     currency:
-      s && typeof s.currency === "string" ? s.currency : DEFAULT_DATA.settings.currency,
+      s && isCurrency(s.currency) ? s.currency : DEFAULT_DATA.settings.currency,
     difficulty:
       s && isDifficulty(s.difficulty) ? s.difficulty : DEFAULT_DATA.settings.difficulty,
   };

@@ -15,15 +15,17 @@ const SPEND_SHARE: Record<Difficulty, number> = {
   hard: 0.75,
 };
 
-/** Round plan amounts to numbers a person would actually set aside. */
-function roundingStep(currency: string): number {
-  if (currency === "JPY") return 1000;
-  if (currency === "THB") return 100;
-  return 10;
+/**
+ * Round plan amounts to numbers a person would actually set aside: three
+ * significant figures of the pay, whatever the currency (¥300,000 → ¥1,000s,
+ * ฿30,000 → ฿100s, $5,000 → $10s, Rp 8,000,000 → Rp 10,000s).
+ */
+function roundingStep(income: number): number {
+  return income >= 100 ? 10 ** (Math.floor(Math.log10(income)) - 2) : 1;
 }
 
-export function suggestPlan(income: number, difficulty: Difficulty, currency: string): Budget {
-  const step = roundingStep(currency);
+export function suggestPlan(income: number, difficulty: Difficulty): Budget {
+  const step = roundingStep(income);
   const round = (n: number) => Math.round(n / step) * step;
   const spend = income * SPEND_SHARE[difficulty];
   const need = difficultyOf(difficulty).needTarget;

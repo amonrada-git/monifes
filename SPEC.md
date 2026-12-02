@@ -194,10 +194,17 @@ quiet). Phone frame: iPhone 13 / 390px.
   screen (a pinned footer of one height: button + a line below for a quiet link or note), and
   the step scrolls under it. Scrolling down slides the footer away so the options are easy to
   reach; scrolling up, or reaching the end, brings it back.
-- ✅ Take-home pay step: "What lands in your account each month?" with a reassurance under the
-  number ("A rough number is fine. Only you can see it.") and a "My pay changes month to month"
-  check that turns the question into "What lands in a typical month?" (an ordinary month, not
-  the best or worst). The check only changes the wording; it isn't saved.
+- ✅ Take-home pay step: "What lands in your account each month?" Under the heading, a
+  **Monthly | Yearly** switch on the left (yearly: "What do you take home in a year?", split into
+  twelve, with "That's about ¥X a month" under the button; switching carries the number ×12 / ÷12)
+  and the **currency** on the right (flag + code). Tapping it opens a bottom sheet: the selected
+  currency, a search (country or currency, in English, Japanese or Thai, or by code; names that
+  start with the search first) and every country with its currency — Popular (Japan, Thailand, US)
+  then A–Z. Names, symbols and decimals come from the browser's Intl data
+  (`src/lib/currencies.ts`; baht shown without satang). Under the number: "A rough number is fine.
+  Only you can see it." In monthly mode, "My pay changes month to month" asks for a typical month
+  instead (wording only, not saved). Plan amounts round to three significant figures of the pay,
+  whatever the currency.
 - ✅ Onboarding "magic moment" (first run, or Becoming → Make my plan): take-home pay → a
   suggested four-bucket plan drawn as one ring (the Home ring's band, cut into the buckets;
   income no bucket covers stays as the bare track). Spending share by difficulty
